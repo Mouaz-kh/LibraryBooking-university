@@ -1,0 +1,18 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+/** Applies the language chosen with the AR / EN switch (Arabic by default). */
+class SetLocale
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        app()->setLocale($request->session()->get('locale', 'ar'));
+
+        return $next($request);
+    }
+}
