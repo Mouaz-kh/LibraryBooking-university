@@ -27,6 +27,4 @@ Route::middleware('admin')->group(function () {
     Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
 
     Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
-    Route::post('/notifications/simulate', [NotificationController::class, 'simulate'])->name('notifications.simulate');
-    Route::post('/mock/reset', [NotificationController::class, 'reset'])->name('mock.reset');
 });

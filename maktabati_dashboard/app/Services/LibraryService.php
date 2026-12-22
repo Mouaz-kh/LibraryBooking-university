@@ -2,250 +2,232 @@
 
 namespace App\Services;
 
-use Carbon\Carbon;
 use DomainException;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 
 /**
- * The only data layer of the dashboard.
- *
- * Today: keeps the mock data in the session (so changes survive page reloads).
- * Later: replace each method body with an Http:: call to the backend API.
- * Controllers and views must not change when that happens, so keep the
- * method signatures and the array shapes stable.
+ * The only data layer of the dashboard: every call goes to the backend API
+ * (makktabti_Backend, routes/api.php). Controllers and views only see the
+ * simple arrays returned here, never the raw API responses.
  */
 class LibraryService
 {
-    private const KEY = 'mock_library';
-
     public const ORDER_STATUSES = ['preparing', 'sent', 'received'];
 
     public const PAYMENT_STATUSES = ['unpaid', 'paid'];
 
-    // ---------- Books ----------
+    private ?array $notificationsCache = null;
 
+    // ---------- Auth ----------
+
+    /**
+     * Logs in with the backend and returns [user, token],
+     * or null when the credentials are wrong or the user is not the library owner.
+     */
+    public function login(string $phone, string $password): ?array
+    {
+        $response = $this->api(withToken: false)->post('auth/login', compact('phone', 'password'));
+
+        if ($response->failed()) {
+            return null;
+        }
+
+        $user = $response->json('data.user');
+        $token = $response->json('data.token');
+
+        if (($user['role'] ?? null) !== 'admin') {
+            // borrowers can't use the dashboard: drop the token we just got
+            $this->api(token: $token)->post('auth/logout');
+
+            return null;
+        }
+
+        return [$user, $token];
+    }
+
+    public function logout(): void
+    {
+        $this->api()->post('auth/logout');
+    }
+
+    // ---------- Books & categories ----------
+
+    /** @return array<int, array{id: int, name: string, icon: ?string}> */
     public function categories(): array
     {
-        $cats = array_unique(array_column($this->state()['books'], 'category'));
-        sort($cats);
-
-        return array_values($cats);
+        return array_map(fn ($c) => [
+            'id' => $c['id'],
+            'name' => $c['name'],
+            'icon' => $c['icon'] ?? null,
+        ], $this->get('categories'));
     }
 
-    /** Search by title or author, and/or filter by category. */
-    public function books(?string $search = null, ?string $category = null): array
+    /** Search by title, author or category name, and/or filter by category id. */
+    public function books(?string $search = null, ?int $categoryId = null): array
     {
-        $search = mb_strtolower(trim((string) $search));
+        $books = $this->get('books', array_filter([
+            'search' => $search,
+            'category_id' => $categoryId,
+        ]));
 
-        return array_values(array_filter($this->state()['books'], function ($b) use ($search, $category) {
-            $matchesSearch = $search === ''
-                || str_contains(mb_strtolower($b['title']), $search)
-                || str_contains(mb_strtolower($b['author']), $search)
-                || str_contains(mb_strtolower($b['category']), $search);
-
-            return $matchesSearch && (! $category || $b['category'] === $category);
-        }));
+        return array_map(fn ($b) => [
+            'id' => $b['id'],
+            'title' => $b['title'],
+            'author' => $b['author'],
+            'description' => $b['description'] ?? '',
+            'category' => $b['category']['name'] ?? '—',
+            'category_icon' => $b['category']['icon'] ?? null,
+            'price' => $b['price'],
+            'quantity' => $b['available_quantity'],
+            'cover_image' => $b['cover_image'],
+        ], $books);
     }
 
-    public function addBook(array $data): array
+    /** $data uses the backend field names (title_ar, title_en, author_ar, ...). */
+    public function addBook(array $data): void
     {
-        $state = $this->state();
-        $book = [
-            'id' => $state['next_book_id']++,
-            'title' => $data['title'],
-            'author' => $data['author'],
-            'category' => $data['category'],
-            'price' => (int) $data['price'],
-            'quantity' => (int) $data['quantity'],
-            'rating' => 0,
-            'description' => $data['description'] ?? '',
-        ];
-        $state['books'][] = $book;
-        $this->save($state);
-
-        return $book;
+        $this->request('post', 'books', $data);
     }
 
     // ---------- Orders ----------
 
     public function orders(?string $status = null): array
     {
-        $orders = $this->state()['orders'];
-        if ($status) {
-            $orders = array_filter($orders, fn ($o) => $o['status'] === $status);
-        }
-        usort($orders, fn ($a, $b) => strcmp($b['order_date'], $a['order_date']));
+        $orders = $this->get('orders', array_filter(['status' => $status]));
 
-        return array_values($orders);
+        return array_map(fn ($o) => [
+            'id' => $o['id'],
+            'borrower_name' => $o['user']['name'] ?? '—',
+            'borrower_phone' => $o['user']['phone'] ?? '',
+            'address' => $o['delivery_address'] ?? '',
+            'payment_method' => $o['payment_method'] ?? null,
+            'order_date' => $o['created_at'],
+            'status' => $o['status'],
+            'payment_status' => $o['payment_status'],
+            'total' => $o['total_price'],
+            'items' => array_map(fn ($i) => [
+                'book_id' => $i['book_id'],
+                'title' => $i['book']['title'] ?? '—',
+                'price' => $i['unit_price'],
+                'quantity' => $i['quantity'],
+                'return_date' => $i['return_date'],
+            ], $o['items'] ?? []),
+        ], $orders);
     }
 
-    /**
-     * Change the order status. Moving an order to "sent" deducts the
-     * quantities of its books from the stock automatically (once).
-     *
-     * @throws DomainException when the stock is not enough
-     */
+    /** The backend deducts the book quantities when the status becomes "sent". */
     public function updateOrderStatus(int $orderId, string $status): void
     {
-        $state = $this->state();
-        $index = $this->orderIndex($state, $orderId);
-        $order = $state['orders'][$index];
-
-        if ($status === 'sent' && ! $order['stock_deducted']) {
-            foreach ($order['items'] as $item) {
-                $bi = array_search($item['book_id'], array_column($state['books'], 'id'));
-                if ($bi === false || $state['books'][$bi]['quantity'] < $item['quantity']) {
-                    throw new DomainException(__('Not enough stock for: :book', ['book' => $item['title']]));
-                }
-            }
-            foreach ($order['items'] as $item) {
-                $bi = array_search($item['book_id'], array_column($state['books'], 'id'));
-                $state['books'][$bi]['quantity'] -= $item['quantity'];
-            }
-            $state['orders'][$index]['stock_deducted'] = true;
-        }
-
-        $state['orders'][$index]['status'] = $status;
-        $this->save($state);
+        $this->request('patch', "orders/{$orderId}/status", ['status' => $status]);
     }
 
     public function updatePaymentStatus(int $orderId, string $paymentStatus): void
     {
-        $state = $this->state();
-        $state['orders'][$this->orderIndex($state, $orderId)]['payment_status'] = $paymentStatus;
-        $this->save($state);
-    }
-
-    public static function orderTotal(array $order): int
-    {
-        return array_sum(array_map(fn ($i) => $i['price'] * $i['quantity'], $order['items']));
+        $this->request('patch', "orders/{$orderId}/payment-status", ['payment_status' => $paymentStatus]);
     }
 
     // ---------- Notifications ----------
 
     public function notifications(): array
     {
-        $list = $this->state()['notifications'];
-        usort($list, fn ($a, $b) => strcmp($b['created_at'], $a['created_at']));
-
-        return $list;
+        return array_map(fn ($n) => [
+            'id' => $n['id'],
+            'title' => $n['title'],
+            'body' => $n['body'],
+            'order_id' => $n['data']['order_id'] ?? null,
+            'read' => $n['is_read'],
+            'created_at' => $n['created_at'],
+        ], $this->notificationsResponse()['data'] ?? []);
     }
 
     public function unreadCount(): int
     {
-        return count(array_filter($this->state()['notifications'], fn ($n) => ! $n['read']));
+        return (int) ($this->notificationsResponse()['unread_count'] ?? 0);
     }
 
-    public function markAllRead(): void
+    public function markAllRead(array $notifications): void
     {
-        $state = $this->state();
-        foreach ($state['notifications'] as &$n) {
-            $n['read'] = true;
+        foreach ($notifications as $n) {
+            if (! $n['read']) {
+                $this->request('patch', "notifications/{$n['id']}/read");
+            }
         }
-        $this->save($state);
-    }
-
-    /**
-     * Mock only: pretend a borrower sent a new order from the mobile app.
-     * Remove when the backend sends real notifications.
-     */
-    public function simulateNewOrder(): void
-    {
-        $state = $this->state();
-        $book = $state['books'][array_rand($state['books'])];
-        $id = $state['next_order_id']++;
-
-        $state['orders'][] = [
-            'id' => $id,
-            'borrower_name' => 'مستخدم تجريبي',
-            'borrower_phone' => '0999000111',
-            'address' => 'دمشق',
-            'order_date' => now()->toDateTimeString(),
-            'status' => 'preparing',
-            'payment_status' => 'unpaid',
-            'stock_deducted' => false,
-            'items' => [[
-                'book_id' => $book['id'],
-                'title' => $book['title'],
-                'price' => $book['price'],
-                'quantity' => 1,
-                'return_date' => now()->addDays(7)->toDateString(),
-            ]],
-        ];
-        $state['notifications'][] = [
-            'id' => count($state['notifications']) + 1,
-            'order_id' => $id,
-            'borrower_name' => 'مستخدم تجريبي',
-            'created_at' => now()->toDateTimeString(),
-            'read' => false,
-        ];
-        $this->save($state);
+        $this->notificationsCache = null; // so the badge shows the new count
     }
 
     // ---------- Reports ----------
 
-    /** Borrowed books and orders between two dates (inclusive). */
-    public function report(Carbon $from, Carbon $to): array
+    /** Borrowed books and orders between two dates (Y-m-d, inclusive). */
+    public function report(string $from, string $to): array
     {
-        $from = $from->copy()->startOfDay();
-        $to = $to->copy()->endOfDay();
-
-        $orders = array_values(array_filter(
-            $this->orders(),
-            fn ($o) => Carbon::parse($o['order_date'])->between($from, $to)
-        ));
-
-        $byStatus = array_fill_keys(self::ORDER_STATUSES, 0);
-        $books = [];
-        $paid = $unpaid = 0;
-
-        foreach ($orders as $o) {
-            $byStatus[$o['status']]++;
-            $total = self::orderTotal($o);
-            $o['payment_status'] === 'paid' ? $paid += $total : $unpaid += $total;
-
-            foreach ($o['items'] as $i) {
-                $books[$i['title']] = ($books[$i['title']] ?? 0) + $i['quantity'];
-            }
-        }
-        arsort($books);
+        $json = $this->request('get', 'reports/borrowing-stats', ['from_date' => $from, 'to_date' => $to])->json();
+        $summary = $json['report_1_summary'];
+        $titleField = app()->getLocale() === 'en' ? 'title_en' : 'title_ar';
 
         return [
-            'orders' => $orders,
-            'orders_count' => count($orders),
-            'books_count' => array_sum($books),
-            'by_status' => $byStatus,
-            'top_books' => $books,
-            'paid_total' => $paid,
-            'unpaid_total' => $unpaid,
+            'orders_count' => $summary['total_orders'],
+            'books_count' => $summary['total_books_borrowed'],
+            'paid_total' => $summary['total_paid_amount'],
+            'by_status' => $summary['orders_by_status'],
+            'top_books' => array_map(fn ($row) => [
+                'title' => $row['book'][$titleField] ?? '—',
+                'count' => (int) $row['total_borrowed'],
+            ], $json['report_2_top_borrowed_books']),
         ];
     }
 
-    // ---------- Mock storage helpers ----------
+    // ---------- HTTP helpers ----------
 
-    public function reset(): void
+    private function api(bool $withToken = true, ?string $token = null): PendingRequest
     {
-        session()->forget(self::KEY);
+        $request = Http::baseUrl(config('services.backend.url'))
+            ->acceptJson()
+            ->timeout(10)
+            ->withHeaders(['Accept-Language' => app()->getLocale()]);
+
+        $token ??= $withToken ? session('token') : null;
+
+        return $token ? $request->withToken($token) : $request;
     }
 
-    private function state(): array
+    /** GET and return the "data" part of the response. */
+    private function get(string $url, array $query = []): array
     {
-        if (! session()->has(self::KEY)) {
-            session()->put(self::KEY, MockData::initial());
+        return $this->request('get', $url, $query)->json('data') ?? [];
+    }
+
+
+    /**
+     * Sends the request and turns API errors into normal Laravel behaviour:
+     * 401 → back to login, 422 → form validation errors, others → DomainException.
+     */
+    private function request(string $method, string $url, array $data = []): Response
+    {
+        $response = $this->api()->{$method}($url, $data);
+
+        if ($response->status() === 401) {
+            session()->forget(['admin', 'token']);
+            throw new HttpResponseException(redirect()->route('login'));
         }
 
-        return session(self::KEY);
+        if ($response->status() === 422 && $response->json('errors')) {
+            throw ValidationException::withMessages($response->json('errors'));
+        }
+
+        if ($response->failed()) {
+            throw new DomainException($response->json('message') ?: __('The server returned an error (:code).', ['code' => $response->status()]));
+        }
+
+        return $response;
     }
 
-    private function save(array $state): void
+    /** The layout badge and the notifications page share one request. */
+    private function notificationsResponse(): array
     {
-        session()->put(self::KEY, $state);
-    }
-
-    private function orderIndex(array $state, int $orderId): int
-    {
-        $index = array_search($orderId, array_column($state['orders'], 'id'));
-        abort_if($index === false, 404);
-
-        return $index;
+        return $this->notificationsCache ??= $this->request('get', 'notifications')->json();
     }
 }

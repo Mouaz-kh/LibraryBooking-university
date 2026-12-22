@@ -9,7 +9,7 @@
             <select name="category" class="input" onchange="this.form.submit()">
                 <option value="">{{ __('All categories') }}</option>
                 @foreach ($categories as $cat)
-                    <option value="{{ $cat }}" @selected(request('category') === $cat)>{{ $cat }}</option>
+                    <option value="{{ $cat['id'] }}" @selected((int) request('category') === $cat['id'])>{{ $cat['name'] }}</option>
                 @endforeach
             </select>
             <button type="submit" class="btn btn-primary"><span class="material-symbols-rounded">search</span>{{ __('Search') }}</button>
@@ -36,7 +36,7 @@
                     <tr>
                         <td>
                             <div class="book-cell">
-                                @include('partials.cover', ['category' => $book['category']])
+                                @include('partials.cover', ['icon' => $book['category_icon'], 'image' => $book['cover_image']])
                                 <div>
                                     <strong>{{ $book['title'] }}</strong>
                                     <span class="muted">{{ $book['author'] }}</span>
@@ -75,7 +75,7 @@
             </div>
             <div class="modal-body">
                 <div class="detail-top">
-                    @include('partials.cover', ['category' => $book['category'], 'size' => 'lg'])
+                    @include('partials.cover', ['icon' => $book['category_icon'], 'image' => $book['cover_image'], 'size' => 'lg'])
                     <div>
                         <span class="chip chip-accent">{{ $book['category'] }}</span>
                         <h3>{{ $book['title'] }}</h3>
@@ -101,40 +101,57 @@
                 <button type="button" class="close-btn" onclick="this.closest('dialog').close()"><span class="material-symbols-rounded">close</span></button>
             </div>
             <div class="modal-body">
-                <div class="field">
-                    <label>{{ __('Book title') }}</label>
-                    <input name="title" class="input" value="{{ old('title') }}" required>
-                    @error('title')<div class="error">{{ $message }}</div>@enderror
-                </div>
                 <div class="grid-2">
                     <div class="field">
-                        <label>{{ __('Category') }}</label>
-                        <input name="category" class="input" list="categories" value="{{ old('category') }}" required>
-                        <datalist id="categories">
-                            @foreach ($categories as $cat)<option value="{{ $cat }}">@endforeach
-                        </datalist>
-                        @error('category')<div class="error">{{ $message }}</div>@enderror
+                        <label>{{ __('Book title (Arabic)') }}</label>
+                        <input type="text" name="title_ar" class="input" value="{{ old('title_ar') }}" dir="rtl" required>
+                        @error('title_ar')<div class="error">{{ $message }}</div>@enderror
                     </div>
                     <div class="field">
-                        <label>{{ __('Author') }}</label>
-                        <input name="author" class="input" value="{{ old('author') }}" required>
-                        @error('author')<div class="error">{{ $message }}</div>@enderror
+                        <label>{{ __('Book title (English)') }}</label>
+                        <input type="text" name="title_en" class="input" value="{{ old('title_en') }}" dir="ltr" required>
+                        @error('title_en')<div class="error">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="field">
+                        <label>{{ __('Author (Arabic)') }}</label>
+                        <input type="text" name="author_ar" class="input" value="{{ old('author_ar') }}" dir="rtl" required>
+                        @error('author_ar')<div class="error">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="field">
+                        <label>{{ __('Author (English)') }}</label>
+                        <input type="text" name="author_en" class="input" value="{{ old('author_en') }}" dir="ltr" required>
+                        @error('author_en')<div class="error">{{ $message }}</div>@enderror
+                    </div>
+                    <div class="field">
+                        <label>{{ __('Category') }}</label>
+                        <select name="category_id" class="input" required>
+                            <option value="">—</option>
+                            @foreach ($categories as $cat)
+                                <option value="{{ $cat['id'] }}" @selected((int) old('category_id') === $cat['id'])>{{ $cat['name'] }}</option>
+                            @endforeach
+                        </select>
+                        @error('category_id')<div class="error">{{ $message }}</div>@enderror
                     </div>
                     <div class="field">
                         <label>{{ __('Available quantity') }}</label>
-                        <input type="number" min="0" name="quantity" class="input" value="{{ old('quantity', 1) }}" required>
-                        @error('quantity')<div class="error">{{ $message }}</div>@enderror
+                        <input type="number" name="available_quantity" class="input" value="{{ old('available_quantity') }}" min="0" required>
+                        @error('available_quantity')<div class="error">{{ $message }}</div>@enderror
                     </div>
                     <div class="field">
-                        <label>{{ __('Price') }} ({{ __('SYP') }})</label>
-                        <input type="number" min="0" name="price" class="input" value="{{ old('price') }}" required>
+                        <label>{{ __('Price') }}</label>
+                        <input type="number" name="price" class="input" value="{{ old('price') }}" min="0" required>
                         @error('price')<div class="error">{{ $message }}</div>@enderror
                     </div>
                 </div>
                 <div class="field">
-                    <label>{{ __('Description') }}</label>
-                    <textarea name="description" class="input">{{ old('description') }}</textarea>
-                    @error('description')<div class="error">{{ $message }}</div>@enderror
+                    <label>{{ __('Description (Arabic)') }}</label>
+                    <textarea name="description_ar" class="input" dir="rtl">{{ old('description_ar') }}</textarea>
+                    @error('description_ar')<div class="error">{{ $message }}</div>@enderror
+                </div>
+                <div class="field">
+                    <label>{{ __('Description (English)') }}</label>
+                    <textarea name="description_en" class="input" dir="ltr">{{ old('description_en') }}</textarea>
+                    @error('description_en')<div class="error">{{ $message }}</div>@enderror
                 </div>
             </div>
             <div class="modal-foot">

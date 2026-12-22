@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Services\LibraryService;
-use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
@@ -24,12 +23,7 @@ class OrderController extends Controller
     public function updateStatus(Request $request, int $id)
     {
         $data = $request->validate(['status' => ['required', Rule::in(LibraryService::ORDER_STATUSES)]]);
-
-        try {
-            $this->library->updateOrderStatus($id, $data['status']);
-        } catch (DomainException $e) {
-            return back()->with('error', $e->getMessage());
-        }
+        $this->library->updateOrderStatus($id, $data['status']);
 
         return back()->with('success', __('Order status updated.'));
     }

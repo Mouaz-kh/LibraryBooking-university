@@ -20,8 +20,7 @@
         @foreach ([
             ['menu_book', 'Borrowed books', $report['books_count'], '--accent'],
             ['receipt_long', 'Orders count', $report['orders_count'], '--primary'],
-            ['payments', 'Paid', number_format($report['paid_total']).' '.__('SYP'), '--success'],
-            ['pending', 'Unpaid', number_format($report['unpaid_total']).' '.__('SYP'), '--error'],
+            ['payments', 'Paid amount', number_format($report['paid_total']).' '.__('SYP'), '--success'],
         ] as [$icon, $label, $value, $color])
             <div class="card stat">
                 <div class="stat-icon" style="background: color-mix(in srgb, var({{ $color }}) 12%, transparent); color: var({{ $color }})">
@@ -38,12 +37,12 @@
     <div class="two-cols">
         {{-- Report 1: borrowed books in the period --}}
         <div class="card">
-            <h2 class="card-title"><span class="material-symbols-rounded">menu_book</span>{{ __('Borrowed books report') }}</h2>
+            <h2 class="card-title"><span class="material-symbols-rounded">menu_book</span>{{ __('Most borrowed books') }}</h2>
             <table>
                 <thead><tr><th>{{ __('Book') }}</th><th>{{ __('Borrowed copies') }}</th></tr></thead>
                 <tbody>
-                @forelse ($report['top_books'] as $title => $count)
-                    <tr><td>{{ $title }}</td><td><strong>{{ $count }}</strong></td></tr>
+                @forelse ($report['top_books'] as $row)
+                    <tr><td>{{ $row['title'] }}</td><td><strong>{{ $row['count'] }}</strong></td></tr>
                 @empty
                     <tr><td colspan="2" class="empty">{{ __('No data in this period.') }}</td></tr>
                 @endforelse
@@ -65,27 +64,4 @@
         </div>
     </div>
 
-    <div class="card" style="margin-top:20px">
-        <h2 class="card-title"><span class="material-symbols-rounded">list_alt</span>{{ __('Orders in this period') }}</h2>
-        <div class="table-wrap">
-            <table>
-                <thead><tr><th>#</th><th>{{ __('Borrower') }}</th><th>{{ __('Order date') }}</th><th>{{ __('Books') }}</th><th>{{ __('Total') }}</th><th>{{ __('Order status') }}</th><th>{{ __('Payment status') }}</th></tr></thead>
-                <tbody>
-                @forelse ($report['orders'] as $order)
-                    <tr>
-                        <td>#{{ $order['id'] }}</td>
-                        <td>{{ $order['borrower_name'] }}</td>
-                        <td class="muted">{{ \Carbon\Carbon::parse($order['order_date'])->format('Y-m-d') }}</td>
-                        <td>{{ array_sum(array_column($order['items'], 'quantity')) }}</td>
-                        <td class="price">{{ number_format(\App\Services\LibraryService::orderTotal($order)) }}</td>
-                        <td>@include('partials.status-chip', ['status' => $order['status']])</td>
-                        <td>@include('partials.status-chip', ['status' => $order['payment_status']])</td>
-                    </tr>
-                @empty
-                    <tr><td colspan="7" class="empty">{{ __('No data in this period.') }}</td></tr>
-                @endforelse
-                </tbody>
-            </table>
-        </div>
-    </div>
 @endsection

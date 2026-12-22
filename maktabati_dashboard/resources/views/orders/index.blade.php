@@ -32,6 +32,7 @@
                             <strong>{{ $order['borrower_name'] }}</strong>
                             <div class="muted">{{ $order['borrower_phone'] }}</div>
                             <div class="muted">{{ $order['address'] }}</div>
+                            @if ($order['payment_method'])<div class="muted">{{ __('Payment method') }}: {{ $order['payment_method'] }}</div>@endif
                         </td>
                         <td>
                             <ul class="item-list">
@@ -44,7 +45,7 @@
                             </ul>
                         </td>
                         <td class="muted">{{ \Carbon\Carbon::parse($order['order_date'])->format('Y-m-d') }}</td>
-                        <td class="price">{{ number_format(\App\Services\LibraryService::orderTotal($order)) }} {{ __('SYP') }}</td>
+                        <td class="price">{{ number_format($order['total']) }} {{ __('SYP') }}</td>
                         <td>
                             <form method="POST" action="{{ route('orders.status', $order['id']) }}" class="inline-form">
                                 @csrf @method('PATCH')

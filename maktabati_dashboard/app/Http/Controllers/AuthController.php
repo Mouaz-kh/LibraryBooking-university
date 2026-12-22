@@ -2,18 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\LibraryService;
 use Illuminate\Http\Request;
 
 class AuthController extends Controller
 {
-    // Mock owner account until the backend provides a login API.
-    private const MOCK_PHONE = '0900000000';
-
-    private const MOCK_PASSWORD = '123456';
+    public function __construct(private LibraryService $library) {}
 
     public function showLogin()
     {
-        if (session()->has('admin')) {
+        if (session()->has('token')) {
             return redirect()->route('books.index');
         }
 
@@ -27,19 +25,24 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        if ($data['phone'] !== self::MOCK_PHONE || $data['password'] !== self::MOCK_PASSWORD) {
+        $result = $this->library->login($data['phone'], $data['password']);
+
+        if (! $result) {
             return back()->withInput($request->only('phone'))
                 ->withErrors(['phone' => __('Wrong phone number or password.')]);
         }
 
+        [$user, $token] = $result;
         $request->session()->regenerate();
-        $request->session()->put('admin', ['name' => 'صاحب المكتبة', 'phone' => $data['phone']]);
+        $request->session()->put(['admin' => $user, 'token' => $token]);
 
         return redirect()->route('books.index');
     }
 
     public function logout(Request $request)
     {
+        $this->library->logout();
+
         // keep the chosen language after logout
         $locale = $request->session()->get('locale');
         $request->session()->invalidate();

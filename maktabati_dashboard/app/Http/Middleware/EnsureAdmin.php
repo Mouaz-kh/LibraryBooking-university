@@ -11,7 +11,7 @@ class EnsureAdmin
 {
     public function handle(Request $request, Closure $next): Response
     {
-        if (! $request->session()->has('admin')) {
+        if (! $request->session()->has('token')) {
             return redirect()->route('login');
         }
 

@@ -28,8 +28,6 @@
             <button type="submit" class="btn btn-accent">{{ __('Login') }}</button>
         </form>
 
-        {{-- Mock account, remove when the backend login is connected --}}
-        <div class="hint">{{ __('Demo account') }}: 0900000000 / 123456</div>
     </div>
 </div>
 </body>

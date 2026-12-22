@@ -16,6 +16,15 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias(['admin' => \App\Http\Middleware\EnsureAdmin::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // Backend API errors (see App\Services\LibraryService)
+        $backendError = function (string $message, Request $request) {
+            return $request->isMethod('GET')
+                ? response()->view('errors.backend', ['message' => $message], 503)
+                : back()->with('error', $message);
+        };
+        $exceptions->render(fn (\DomainException $e, Request $request) => $backendError($e->getMessage(), $request));
+        $exceptions->render(fn (\Illuminate\Http\Client\ConnectionException $e, Request $request) => $backendError(__('Cannot reach the backend server. Make sure it is running.'), $request));
+
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );

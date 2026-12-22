@@ -9,8 +9,8 @@ Keep everything simple, readable, and easy for every team member to explain in t
 | Folder | What | Status |
 |---|---|---|
 | `maktabati_app_midterm/` | Flutter mobile app for the **borrower** | UI done, uses mock data, not connected to the backend yet |
-| `maktabati_dashboard/` | Laravel + Blade web dashboard for the **library owner** | UI done on mock data (this is our part) |
-| `backend/` (coming) | Laravel REST API (another teammate) | Not pushed yet |
+| `maktabati_dashboard/` | Laravel + Blade web dashboard for the **library owner** | Connected to the backend API (this is our part) |
+| `makktabti_Backend/` | Laravel REST API with Sanctum (another teammate) | Done; work happens on the `backend` branch |
 
 Each folder is an independent project. Do not mix code between them.
 
@@ -20,7 +20,7 @@ Each folder is an independent project. Do not mix code between them.
 2. **Do not install Laravel Boost or other tooling** even if a generated file suggests it.
 3. **Same look as the mobile app.** Colors from `maktabati_app_midterm/lib/core/theme/app_colors.dart`, font Cairo, rounded corners 14–18px, soft shadows, category cover gradients from `lib/widgets/book_card.dart`. In the dashboard all of this lives in `maktabati_dashboard/public/css/app.css` as CSS variables — reuse them, do not hard-code new colors.
 4. **Arabic first, English second.** Default locale is `ar` (RTL). Every user-facing string goes through `__('English text')` and its Arabic translation is added to `maktabati_dashboard/lang/ar.json`. Use CSS logical properties (`margin-inline-start`, `inset-inline-end`, `text-align: start`) so RTL/LTR both work.
-5. **Don't touch the Flutter app** unless explicitly asked.
+5. **Don't touch the Flutter app or the backend** unless explicitly asked. If the dashboard needs something the API doesn't offer, say so instead of changing the backend.
 6. Commit only when asked. Never commit `.env`.
 
 ## Requirements → where they are covered (dashboard side)
@@ -34,7 +34,7 @@ From the spec PDF ("Programming Languages 2026-2027.pdf"):
 | Search by book title or category (+ author) | `/books` search box + category filter |
 | Select a book to see its details | `/books` → "Details" modal |
 | Owner views orders, changes status (Preparing / Sent / Received) and payment (Unpaid / Paid) | `/orders` |
-| Auto-deduct book quantities when an order becomes "Sent" | `LibraryService::updateOrderStatus()` |
+| Auto-deduct book quantities when an order becomes "Sent" | Backend `OrderObserver` (dashboard just PATCHes the status) |
 | Notification to owner on a new borrow request (extra) | `/notifications` + badge in top bar |
 | Arabic / English switch with RTL/LTR (extra, dashboard = "web app") | AR / EN switch in top bar and login page |
 | At least 2 reports for a date range: borrowed books + orders (extra) | `/reports` |
@@ -43,38 +43,42 @@ Borrower-side requirements (register by phone, browse by category, place an orde
 
 ## Dashboard architecture (`maktabati_dashboard/`)
 
-- Laravel 13, PHP 8.5 (via Laravel Herd). No database is needed while on mock data (`SESSION_DRIVER=file`).
-- `app/Services/LibraryService.php` — **the only data layer**. Controllers call it; views receive plain arrays.
-- `app/Services/MockData.php` — initial mock data (mirrors the Flutter mock data). Stored in the session, so edits survive reloads; "Reset mock data" on the notifications page restores it.
-- Controllers in `app/Http/Controllers/` are thin: validate → call `LibraryService` → return view / redirect with a flash message.
-- Middleware: `EnsureAdmin` (alias `admin`, checks `session('admin')`), `SetLocale` (reads `session('locale')`, default `ar`).
-- Views: `resources/views/layouts/app.blade.php` (sidebar + top bar), one folder per page, shared bits in `resources/views/partials/`.
-- Mock login: phone `0900000000`, password `123456` (constants in `AuthController`).
+- Laravel 13, PHP 8.5 (via Laravel Herd). The dashboard has **no database of its own**: everything comes from the backend API (`SESSION_DRIVER=file`).
+- `app/Services/LibraryService.php` — **the only place that talks to the API** (`Http::` client, base URL `config('services.backend.url')` = `BACKEND_API_URL`). It sends the Sanctum token from `session('token')` and `Accept-Language` = current locale (the API then returns `title`/`author`/`name` in that language), and maps API responses to simple arrays for the views.
+- API error handling in `LibraryService::request()`: 401 → session cleared, back to login; 422 → `ValidationException` (errors show under the form fields); other failures → `DomainException`. `bootstrap/app.php` renders `DomainException`/`ConnectionException` as a flash error (POST) or `errors/backend.blade.php` (GET).
+- Controllers in `app/Http/Controllers/` are thin: validate → call `LibraryService` → view / redirect with a flash message.
+- Middleware: `EnsureAdmin` (alias `admin`, checks `session('token')`), `SetLocale` (reads `session('locale')`, default `ar`).
+- Login: only users with `role = admin` may enter; borrower tokens are revoked right away.
+- Views: `resources/views/layouts/app.blade.php` (sidebar + top bar), one folder per page, shared bits in `resources/views/partials/`. Book covers: `App\Support\BookCover` maps the category `icon` (code, book, landmark, brain) to the app's gradients; a real `cover_image` is shown when the book has one.
 
-### Data shapes (keep them when connecting the backend)
+### API endpoints used
 
-```text
-book:  id, title, author, category, price, quantity, rating, description
-order: id, borrower_name, borrower_phone, address, order_date, status (preparing|sent|received),
-       payment_status (unpaid|paid), stock_deducted, items[]
-item:  book_id, title, price, quantity, return_date
-notification: id, order_id, borrower_name, created_at, read
-```
+| Dashboard | API |
+|---|---|
+| login / logout | `POST auth/login`, `POST auth/logout` |
+| books list, search, category filter | `GET books?search=&category_id=`, `GET categories` |
+| add book | `POST books` (`title_ar`, `title_en`, `author_ar`, `author_en`, `description_ar`, `description_en`, `category_id`, `available_quantity`, `price`) |
+| orders | `GET orders?status=`, `PATCH orders/{id}/status`, `PATCH orders/{id}/payment-status` |
+| notifications | `GET notifications` (`unread_count` + list), `PATCH notifications/{id}/read` |
+| reports | `GET reports/borrowing-stats?from_date=&to_date=` |
 
-## Connecting the backend later
+Not used yet (optional): edit/delete book, add category, activity logs, book cover upload.
 
-When the backend folder arrives:
-1. Read its routes (`routes/api.php`), controllers and resources to learn the real endpoints and field names.
-2. Set `BACKEND_API_URL` in `maktabati_dashboard/.env` (read via `config('services.backend.url')`).
-3. Replace the method bodies of `LibraryService` with `Http::baseUrl(config('services.backend.url'))->withToken(session('token'))->...` calls. Map the API fields to the shapes above inside `LibraryService`, so controllers and views stay unchanged.
-4. Replace the mock check in `AuthController::login()` with the backend login API and store the returned token in the session.
-5. Move stock deduction to the backend if it already does it there; remove `simulateNewOrder()`, the "Simulate"/"Reset" buttons and the demo-account hint.
-6. The project must be at least 75% connected for the final interview.
-
-## Running
+## Running (two servers)
 
 ```sh
+# 1) backend API on port 8001
+cd makktabti_Backend
+composer install && cp .env.example .env && php artisan key:generate
+php artisan migrate:fresh --seed     # SQLite, seeds admin + sample books
+php artisan serve --port=8001 --no-reload
+
+# 2) dashboard on port 8000 (BACKEND_API_URL=http://127.0.0.1:8001/api in .env)
 cd maktabati_dashboard
-php artisan serve        # http://127.0.0.1:8000
+php artisan serve --no-reload
 ```
+
+**Windows / PowerShell: always use `--no-reload`.** Without it, `artisan serve` drops env vars whose names aren't uppercase (`Path`, `SystemRoot`), and Herd's PHP dies with "Unable to start curl module". Side effect: restart the server after editing `.env`.
+
+Seeded owner account (from the backend's `DatabaseSeeder`): phone `0999999999`, password `12345678`.
 PHP/Composer come from Herd (`C:\Users\msi\.config\herd\bin`); in Git Bash use `php.bat` / `composer.bat` or add that folder to PATH.
