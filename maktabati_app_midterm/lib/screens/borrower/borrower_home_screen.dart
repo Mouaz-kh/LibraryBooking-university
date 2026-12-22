@@ -7,6 +7,8 @@ import '../../widgets/book_card.dart';
 import 'book_details_screen.dart';
 import 'borrower_orders_screen.dart';
 import 'borrower_profile_screen.dart';
+import 'cart_screen.dart';
+import 'notifications_screen.dart';
 
 class BorrowerHomeScreen extends StatefulWidget {
   const BorrowerHomeScreen({super.key});
@@ -20,6 +22,40 @@ class _BorrowerHomeScreenState extends State<BorrowerHomeScreen> {
   final TextEditingController searchController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    // load books, categories, orders, wallet and notifications from the backend
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<LibraryProvider>().loadHome();
+    });
+  }
+
+  /// Small icon button with a red counter, used for the cart and notifications.
+  Widget badgeButton({
+    required IconData icon,
+    required int count,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Badge(
+          isLabelVisible: count > 0,
+          label: Text('$count'),
+          backgroundColor: AppColors.error,
+          child: Icon(icon, color: AppColors.accent),
+        ),
+      ),
+    );
+  }
+
+  @override
   void dispose() {
     searchController.dispose();
     super.dispose();
@@ -30,9 +66,7 @@ class _BorrowerHomeScreenState extends State<BorrowerHomeScreen> {
     final currentUser = context.watch<AuthProvider>().currentUser!;
     final libraryProvider = context.watch<LibraryProvider>();
     final books = libraryProvider.filteredAvailableBooks;
-    final activeOrder = libraryProvider.getActiveOrderForBorrower(
-      currentUser.id,
-    );
+    final activeOrder = libraryProvider.activeOrder;
 
     return Scaffold(
       body: SafeArea(
@@ -66,16 +100,30 @@ class _BorrowerHomeScreenState extends State<BorrowerHomeScreen> {
                             ),
                           ],
                         ),
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: const Icon(
-                            Icons.account_balance_wallet_rounded,
-                            color: AppColors.accent,
-                          ),
+                        Row(
+                          children: [
+                            badgeButton(
+                              icon: Icons.notifications_rounded,
+                              count: libraryProvider.unreadNotifications,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const NotificationsScreen(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            badgeButton(
+                              icon: Icons.shopping_cart_rounded,
+                              count: libraryProvider.cartCount,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const CartScreen(),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -152,17 +200,20 @@ class _BorrowerHomeScreenState extends State<BorrowerHomeScreen> {
                     child: ListView.separated(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       scrollDirection: Axis.horizontal,
-                      itemCount: libraryProvider.categories.length,
+                      // first chip = "all", then the categories from the backend
+                      itemCount: libraryProvider.categories.length + 1,
                       separatorBuilder: (_, __) => const SizedBox(width: 8),
                       itemBuilder: (context, index) {
-                        final category = libraryProvider.categories[index];
+                        final category = index == 0
+                            ? null
+                            : libraryProvider.categories[index - 1];
                         final isSelected =
-                            libraryProvider.selectedCategory == category;
+                            libraryProvider.selectedCategoryId == category?.id;
                         return ChoiceChip(
-                          label: Text(category),
+                          label: Text(category?.name ?? 'الكل'),
                           selected: isSelected,
                           onSelected: (_) =>
-                              libraryProvider.setCategory(category),
+                              libraryProvider.setCategory(category?.id),
                           selectedColor: AppColors.primary,
                           backgroundColor: AppColors.surface,
                           labelStyle: TextStyle(
@@ -184,7 +235,30 @@ class _BorrowerHomeScreenState extends State<BorrowerHomeScreen> {
                   ),
                   const SizedBox(height: 10),
                   Expanded(
-                    child: books.isEmpty
+                    child: libraryProvider.isLoading && books.isEmpty
+                        ? const Center(child: CircularProgressIndicator())
+                        : libraryProvider.errorMessage != null && books.isEmpty
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  libraryProvider.errorMessage!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: AppColors.error,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                ElevatedButton(
+                                  onPressed: libraryProvider.loadHome,
+                                  child: const Text('إعادة المحاولة'),
+                                ),
+                              ],
+                            ),
+                          )
+                        : books.isEmpty
                         ? const Center(
                             child: Text(
                               'لا توجد كتب متوفرة مطابقة للبحث أو التصنيف',
@@ -194,7 +268,9 @@ class _BorrowerHomeScreenState extends State<BorrowerHomeScreen> {
                               ),
                             ),
                           )
-                        : ListView.separated(
+                        : RefreshIndicator(
+                            onRefresh: libraryProvider.loadHome,
+                            child: ListView.separated(
                             padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                             itemCount: books.length,
                             separatorBuilder: (_, __) =>
@@ -214,6 +290,7 @@ class _BorrowerHomeScreenState extends State<BorrowerHomeScreen> {
                                 },
                               );
                             },
+                          ),
                           ),
                   ),
                 ],

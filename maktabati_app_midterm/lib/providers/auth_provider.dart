@@ -1,64 +1,66 @@
 import 'package:flutter/material.dart';
 import '../models/user_model.dart';
-import '../services/mock_data_service.dart';
+import '../services/api_service.dart';
 
 class AuthProvider extends ChangeNotifier {
-  final List<UserModel> _users = MockDataService.getInitialUsers();
   UserModel? _currentUser;
+  bool _isLoading = false;
 
   UserModel? get currentUser => _currentUser;
   bool get isLoggedIn => _currentUser != null;
+  bool get isLoading => _isLoading;
 
-  bool loginWithPhone(String phone, String password) {
-    final cleanPhone = phone.trim();
-    if (cleanPhone.isEmpty || password.trim().isEmpty) {
-      return false;
+  /// Returns null on success, or an error message.
+  Future<String?> loginWithPhone(String phone, String password) {
+    if (phone.trim().isEmpty || password.trim().isEmpty) {
+      return Future.value('يرجى إدخال رقم الموبايل وكلمة المرور');
     }
-
-    for (final user in _users) {
-      if (user.phone == cleanPhone) {
-        _currentUser = user;
-        notifyListeners();
-        return true;
-      }
-    }
-    return false;
+    return _authenticate('auth/login', {
+      'phone': phone.trim(),
+      'password': password,
+    });
   }
 
-  void quickLoginBorrower() {
-    _currentUser = _users.first;
-    notifyListeners();
-  }
-
-  bool register({
+  /// Register with the mobile number. Returns null on success, or an error message.
+  Future<String?> register({
     required String name,
     required String phone,
     required String password,
   }) {
-    final cleanName = name.trim();
-    final cleanPhone = phone.trim();
-    if (cleanName.isEmpty || cleanPhone.isEmpty || password.trim().isEmpty) {
-      return false;
+    if (name.trim().isEmpty || phone.trim().isEmpty || password.trim().isEmpty) {
+      return Future.value('يرجى تعبئة جميع الحقول');
     }
-
-    final alreadyExists = _users.any((u) => u.phone == cleanPhone);
-    if (alreadyExists) {
-      return false;
-    }
-
-    final newUser = UserModel(
-      id: 'u${_users.length + 1}',
-      name: cleanName,
-      phone: cleanPhone,
-    );
-
-    _users.add(newUser);
-    _currentUser = newUser;
-    notifyListeners();
-    return true;
+    return _authenticate('auth/register', {
+      'name': name.trim(),
+      'phone': phone.trim(),
+      'password': password,
+      'password_confirmation': password,
+    });
   }
 
-  void logout() {
+  Future<String?> _authenticate(String path, Map<String, dynamic> body) async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      final response = await ApiService.post(path, body);
+      ApiService.token = response['data']['token'];
+      _currentUser = UserModel.fromJson(response['data']['user']);
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> logout() async {
+    try {
+      await ApiService.post('auth/logout');
+    } on ApiException {
+      // the token is dropped locally anyway
+    }
+    ApiService.token = null;
     _currentUser = null;
     notifyListeners();
   }

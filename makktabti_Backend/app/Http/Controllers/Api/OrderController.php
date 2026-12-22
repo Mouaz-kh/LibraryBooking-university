@@ -9,6 +9,7 @@ use App\Http\Requests\Api\UpdatePaymentStatusRequest;
 use App\Http\Resources\OrderResource;
 use App\Models\Book;
 use App\Models\Order;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -65,6 +66,17 @@ class OrderController extends Controller
                     ];
                 }
 
+                // الدفع من المحفظة: يُخصم المبلغ فوراً ويصبح الطلب مدفوعاً
+                $payFromWallet = $request->payment_method === 'wallet';
+                if ($payFromWallet) {
+                    $user = User::lockForUpdate()->findOrFail($request->user()->id);
+                    if ($user->wallet_balance < $totalPrice) {
+                        throw new \Exception('رصيد المحفظة غير كافٍ لإتمام الدفع');
+                    }
+                    $user->wallet_balance -= $totalPrice;
+                    $user->save();
+                }
+
                 $order = Order::create([
                     'user_id' => $request->user()->id,
                     'delivery_address' => $request->delivery_address,
@@ -72,13 +84,22 @@ class OrderController extends Controller
                     'longitude' => $request->longitude,
                     'payment_method' => $request->payment_method,
                     'payment_details' => $request->payment_details,
-                    'payment_status' => 'unpaid',
+                    'payment_status' => $payFromWallet ? 'paid' : 'unpaid',
                     'status' => 'preparing',
                     'total_price' => $totalPrice,
                     'notes' => $request->notes,
                 ]);
 
                 $order->items()->createMany($orderItemsData);
+
+                if ($payFromWallet) {
+                    $user->walletTransactions()->create([
+                        'order_id' => $order->id,
+                        'type' => 'payment',
+                        'amount' => $totalPrice,
+                        'note' => "دفع طلب الاستعارة #{$order->id}",
+                    ]);
+                }
 
                 return $order->load(['user', 'items.book.category']);
             });

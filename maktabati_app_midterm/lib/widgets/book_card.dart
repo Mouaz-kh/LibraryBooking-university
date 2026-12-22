@@ -12,30 +12,31 @@ class BookCard extends StatelessWidget {
     required this.onTap,
   });
 
-  List<Color> _coverGradient(String category) {
-    switch (category.trim()) {
-      case 'برمجة':
+  // keyed by the category "icon" value stored in the backend
+  List<Color> _coverGradient(String icon) {
+    switch (icon.trim()) {
+      case 'code':
         return [const Color(0xFF16213E), const Color(0xFF0F3460)];
-      case 'علوم':
+      case 'brain':
         return [const Color(0xFF134E4A), const Color(0xFF0D9488)];
-      case 'روايات':
+      case 'book':
         return [const Color(0xFF4C1D95), const Color(0xFF7C3AED)];
-      case 'تاريخ':
+      case 'landmark':
         return [const Color(0xFF78350F), const Color(0xFFD97706)];
       default:
         return [AppColors.primary, AppColors.accent];
     }
   }
 
-  IconData _categoryIcon(String category) {
-    switch (category.trim()) {
-      case 'برمجة':
+  IconData _categoryIcon(String icon) {
+    switch (icon.trim()) {
+      case 'code':
         return Icons.code_rounded;
-      case 'علوم':
-        return Icons.science_rounded;
-      case 'روايات':
+      case 'brain':
+        return Icons.psychology_rounded;
+      case 'book':
         return Icons.auto_stories_rounded;
-      case 'تاريخ':
+      case 'landmark':
         return Icons.account_balance_rounded;
       default:
         return Icons.menu_book_rounded;
@@ -44,8 +45,8 @@ class BookCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = _coverGradient(book.category);
-    final icon = _categoryIcon(book.category);
+    final colors = _coverGradient(book.categoryIcon);
+    final icon = _categoryIcon(book.categoryIcon);
 
     return InkWell(
       onTap: onTap,
@@ -153,24 +154,6 @@ class BookCard extends StatelessWidget {
                             color: colors.last,
                           ),
                         ),
-                      ),
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.star_rounded,
-                            size: 16,
-                            color: Colors.amber,
-                          ),
-                          const SizedBox(width: 2),
-                          Text(
-                            book.rating.toString(),
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
-                            ),
-                          ),
-                        ],
                       ),
                     ],
                   ),

@@ -66,5 +66,7 @@
     "Something went wrong": "حدث خطأ",
     "Try again": "إعادة المحاولة",
     "Cannot reach the backend server. Make sure it is running.": "تعذر الاتصال بالخادم. تأكد من تشغيل الباك إند.",
-    "The server returned an error (:code).": "أعاد الخادم خطأ (:code)."
+    "The server returned an error (:code).": "أعاد الخادم خطأ (:code).",
+    "Wallet": "المحفظة",
+    "Cash": "نقداً عند الاستلام"
 }

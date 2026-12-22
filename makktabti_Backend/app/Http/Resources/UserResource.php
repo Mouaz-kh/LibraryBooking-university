@@ -19,6 +19,7 @@ class UserResource extends JsonResource
             'latitude' => $this->latitude,
             'longitude' => $this->longitude,
             'locale' => $this->locale,
+            'wallet_balance' => (float) $this->wallet_balance,
             'created_at' => $this->created_at?->toDateTimeString(),
         ];
     }

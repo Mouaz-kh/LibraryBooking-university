@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\WalletController;
 use Illuminate\Support\Facades\Route;
 
 // مسارات المصادقة العامة (Public Auth Routes)
@@ -49,6 +50,11 @@ Route::middleware('auth:sanctum')->group(function () {
     // المفضلة
     Route::get('/favorites', [FavoriteController::class, 'index']);
     Route::post('/favorites/{book}/toggle', [FavoriteController::class, 'toggle']);
+
+    // المحفظة
+    Route::get('/wallet', [WalletController::class, 'index']);
+    Route::post('/wallet/deposit', [WalletController::class, 'deposit']);
+    Route::post('/wallet/withdraw', [WalletController::class, 'withdraw']);
 
     // الإشعارات
     Route::get('/notifications', [NotificationController::class, 'index']);

@@ -33,6 +33,10 @@ class DatabaseSeeder extends Seeder
             'address' => 'دمشق - المزة - أوتوستراد',
             'locale' => 'ar',
         ]);
+        // رصيد ترحيبي في محفظة المستخدم التجريبي
+        $borrower = User::where('phone', '0988888888')->first();
+        $borrower->forceFill(['wallet_balance' => 20000])->save();
+        $borrower->walletTransactions()->create(['type' => 'deposit', 'amount' => 20000, 'note' => 'رصيد ترحيبي']);
 
         // 3. التصنيفات
         $programming = Category::create([

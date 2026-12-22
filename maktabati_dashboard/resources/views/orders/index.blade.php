@@ -32,7 +32,7 @@
                             <strong>{{ $order['borrower_name'] }}</strong>
                             <div class="muted">{{ $order['borrower_phone'] }}</div>
                             <div class="muted">{{ $order['address'] }}</div>
-                            @if ($order['payment_method'])<div class="muted">{{ __('Payment method') }}: {{ $order['payment_method'] }}</div>@endif
+                            @if ($order['payment_method'])<div class="muted">{{ __('Payment method') }}: {{ __(ucfirst($order['payment_method'])) }}</div>@endif
                         </td>
                         <td>
                             <ul class="item-list">

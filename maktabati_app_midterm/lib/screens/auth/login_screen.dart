@@ -26,27 +26,22 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void handleSubmit() {
+  Future<void> handleSubmit() async {
     final authProvider = context.read<AuthProvider>();
 
-    if (isLoginMode) {
-      final success = authProvider.loginWithPhone(
-        phoneController.text,
-        passwordController.text,
-      );
-      if (!success) {
-        showMessage('تحقق من رقم الموبايل وكلمة المرور أو جرّب الدخول السريع');
-      }
-    } else {
-      final success = authProvider.register(
-        name: nameController.text,
-        phone: phoneController.text,
-        password: passwordController.text,
-      );
+    final error = isLoginMode
+        ? await authProvider.loginWithPhone(
+            phoneController.text,
+            passwordController.text,
+          )
+        : await authProvider.register(
+            name: nameController.text,
+            phone: phoneController.text,
+            password: passwordController.text,
+          );
 
-      if (!success) {
-        showMessage('يرجى تعبئة الحقول أو التأكد من أن رقم الموبايل غير مسجل مسبقاً');
-      }
+    if (error != null && mounted) {
+      showMessage(error);
     }
   }
 
@@ -139,8 +134,17 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 24),
               ElevatedButton(
-                onPressed: handleSubmit,
-                child: Text(isLoginMode ? 'تسجيل الدخول' : 'إنشاء الحساب'),
+                onPressed: authProvider.isLoading ? null : handleSubmit,
+                child: authProvider.isLoading
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(isLoginMode ? 'تسجيل الدخول' : 'إنشاء الحساب'),
               ),
               const SizedBox(height: 12),
               TextButton(
@@ -152,22 +156,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       ? 'ليس لديك حساب؟ أنشئ حساباً جديداً'
                       : 'لديك حساب بالفعل؟ سجّل دخولك',
                   style: const TextStyle(color: AppColors.primary),
-                ),
-              ),
-              const SizedBox(height: 20),
-              const Divider(),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: authProvider.quickLoginBorrower,
-                icon: const Icon(Icons.person, size: 18),
-                label: const Text('دخول سريع كمستخدم (0912345678)'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  side: const BorderSide(color: AppColors.primary),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
                 ),
               ),
             ],

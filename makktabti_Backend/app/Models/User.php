@@ -35,6 +35,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'latitude' => 'decimal:7',
             'longitude' => 'decimal:7',
+            'wallet_balance' => 'decimal:2',
         ];
     }
 
@@ -61,6 +62,11 @@ class User extends Authenticatable
     public function notifications()
     {
         return $this->hasMany(Notification::class);
+    }
+
+    public function walletTransactions()
+    {
+        return $this->hasMany(WalletTransaction::class);
     }
 
     public function activityLogs()

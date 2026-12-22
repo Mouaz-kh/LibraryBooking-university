@@ -3,7 +3,6 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/book_model.dart';
-import '../../providers/auth_provider.dart';
 import '../../providers/library_provider.dart';
 
 class BookDetailsScreen extends StatefulWidget {
@@ -18,7 +17,6 @@ class BookDetailsScreen extends StatefulWidget {
 class _BookDetailsScreenState extends State<BookDetailsScreen> {
   int quantity = 1;
   DateTime selectedReturnDate = DateTime.now().add(const Duration(days: 7));
-  bool payFromWallet = true;
 
   Future<void> pickReturnDate() async {
     final now = DateTime.now();
@@ -35,7 +33,6 @@ class _BookDetailsScreenState extends State<BookDetailsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentUser = context.watch<AuthProvider>().currentUser!;
     final libraryProvider = context.watch<LibraryProvider>();
     final totalPrice = widget.book.price * quantity;
     final dateFormat = DateFormat('yyyy/MM/dd');
@@ -156,67 +153,16 @@ class _BookDetailsScreenState extends State<BookDetailsScreen> {
               ),
               onTap: pickReturnDate,
             ),
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'طريقة الدفع',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
-                      Text(
-                        'رصيدك: ${libraryProvider.walletBalance.toInt()} ل.س',
-                        style: const TextStyle(
-                          color: AppColors.accent,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  RadioListTile<bool>(
-                    value: true,
-                    groupValue: payFromWallet,
-                    onChanged: (v) => setState(() => payFromWallet = v ?? true),
-                    title: const Text('الدفع من المحفظة (مدفوعة فوراً)'),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                  RadioListTile<bool>(
-                    value: false,
-                    groupValue: payFromWallet,
-                    onChanged: (v) =>
-                        setState(() => payFromWallet = v ?? false),title: const Text('الدفع عند الاستلام (غير مدفوعة)'),
-                    contentPadding: EdgeInsets.zero,
-                  ),
-                ],
-              ),
-            ),
             const SizedBox(height: 20),
-            ElevatedButton(
+            ElevatedButton.icon(
               onPressed: () {
-                final errorMsg = libraryProvider.createOrder(
-                  book: widget.book,
-                  quantity: quantity,
-                  returnDate: selectedReturnDate,
-                  borrower: currentUser,
-                  payFromWallet: payFromWallet,
+                final errorMsg = libraryProvider.addToCart(
+                  widget.book,
+                  quantity,
+                  selectedReturnDate,
                 );
 
-                if (errorMsg.isNotEmpty) {
+                if (errorMsg != null) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text(errorMsg)),
                   );
@@ -225,12 +171,13 @@ class _BookDetailsScreenState extends State<BookDetailsScreen> {
 
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
-                    content: Text('تم إرسال طلب الاستعارة بحالة: قيد التحضير'),
+                    content: Text('تمت إضافة الكتاب إلى السلة'),
                   ),
                 );
                 Navigator.pop(context);
               },
-              child: Text('تأكيد الاستعارة (${totalPrice.toInt()} ل.س)'),
+              icon: const Icon(Icons.add_shopping_cart_rounded),
+              label: Text('إضافة إلى السلة (${totalPrice.toInt()} ل.س)'),
             ),
           ],
         ),

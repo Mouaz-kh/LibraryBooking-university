@@ -3,7 +3,6 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../models/order_model.dart';
-import '../../providers/auth_provider.dart';
 import '../../providers/library_provider.dart';
 
 class BorrowerOrdersScreen extends StatelessWidget {
@@ -33,10 +32,8 @@ class BorrowerOrdersScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final currentUser = context.watch<AuthProvider>().currentUser!;
-    final orders = context
-        .watch<LibraryProvider>()
-        .getOrdersForBorrower(currentUser.id);
+    final libraryProvider = context.watch<LibraryProvider>();
+    final orders = libraryProvider.orders;
     final dateFormat = DateFormat('yyyy/MM/dd');
 
     return Column(
@@ -64,7 +61,9 @@ class BorrowerOrdersScreen extends StatelessWidget {
                     ),
                   ),
                 )
-              : ListView.separated(
+              : RefreshIndicator(
+                  onRefresh: libraryProvider.loadOrders,
+                  child: ListView.separated(
                   padding: const EdgeInsets.all(16),
                   itemCount: orders.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 14),
@@ -96,7 +95,7 @@ class BorrowerOrdersScreen extends StatelessWidget {
                             children: [
                               Expanded(
                                 child: Text(
-                                  order.bookTitle,
+                                  'طلب #${order.id}',
                                   style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
@@ -159,12 +158,38 @@ class BorrowerOrdersScreen extends StatelessWidget {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 6),
-                          Text(
-                            'موعد الإرجاع: ${dateFormat.format(order.returnDate)}',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.textSecondary,
+                          const SizedBox(height: 8),
+                          // every book with its own return date
+                          ...order.items.map(
+                            (item) => Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.menu_book_rounded,
+                                    size: 16,
+                                    color: AppColors.primary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      '${item.bookTitle} ×${item.quantity}',
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                  ),
+                                  Text(
+                                    'إرجاع: ${dateFormat.format(item.returnDate)}'
+                                    '${order.status == OrderStatus.preparing ? '' : item.daysLeft >= 0 ? ' (متبقي ${item.daysLeft} يوم)' : ' (متأخر)'}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: item.daysLeft < 0 &&
+                                              order.status != OrderStatus.preparing
+                                          ? AppColors.error
+                                          : AppColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                           const SizedBox(height: 14),
@@ -186,10 +211,31 @@ class BorrowerOrdersScreen extends StatelessWidget {
                               );
                             }),
                           ),
+                          if (order.status == OrderStatus.sent) ...[
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  final error =
+                                      await libraryProvider.confirmReceived(order);
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(error ?? 'تم تأكيد استلام الطلب'),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(Icons.check_circle_outline),
+                                label: const Text('تأكيد الاستلام'),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     );
                   },
+                ),
                 ),
         ),
       ],

@@ -79,13 +79,14 @@ class _BorrowerProfileScreenState extends State<BorrowerProfileScreen> {
             child: const Text('إلغاء'),
           ),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               final amount = double.tryParse(amountController.text.trim()) ?? 0;
-              final error = libraryProvider.requestWalletOperation(
+              Navigator.pop(dialogContext);
+              final error = await libraryProvider.requestWalletOperation(
                 amount: amount,
                 isDeposit: isDeposit,
               );
-              Navigator.pop(dialogContext);
+              if (!context.mounted) return;
 
               if (error.isNotEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -155,6 +156,14 @@ class _BorrowerProfileScreenState extends State<BorrowerProfileScreen> {
                     color: AppColors.textSecondary,
                   ),
                 ),
+                if (user.address.isNotEmpty)
+                  Text(
+                    'العنوان: ${user.address}',
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -268,8 +277,10 @@ class _BorrowerProfileScreenState extends State<BorrowerProfileScreen> {
           ),
           const SizedBox(height: 18),
           OutlinedButton.icon(
-            onPressed: () {
-              authProvider.logout();
+            onPressed: () async {
+              await authProvider.logout();
+              libraryProvider.reset();
+              if (!context.mounted) return;
               Navigator.pushAndRemoveUntil(
                 context,
                 MaterialPageRoute(builder: (_) => const LoginScreen()),
